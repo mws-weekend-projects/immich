@@ -956,6 +956,26 @@ describe(MediaService.name, () => {
       });
     });
 
+    it('uses a sufficiently large JPEG embedded preview', async () => {
+      const asset = AssetFactory.from({ originalFileName: 'file.jpg' }).exif({ orientation: undefined }).build();
+      mocks.media.getEmbeddedImages.mockResolvedValue([{ tag: 'JpgFromRaw', buffer: extractedBuffer }]);
+      mocks.media.getImageMetadata.mockResolvedValue({ width: 512, height: 384 });
+      mocks.systemMetadata.get.mockResolvedValue({ image: { extractEmbedded: false } });
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+      await sut.handleGenerateThumbnails({ id: asset.id });
+      expect(mocks.media.decodeImage).toHaveBeenCalledWith(extractedBuffer, expect.objectContaining({ size: 1440 }));
+    });
+
+    it('falls back to the JPEG original when its embedded preview is too small', async () => {
+      const asset = AssetFactory.from({ originalFileName: 'file.jpg' }).exif({ orientation: undefined }).build();
+      mocks.media.getEmbeddedImages.mockResolvedValue([{ tag: 'JpgFromRaw', buffer: extractedBuffer }]);
+      mocks.media.getImageMetadata.mockResolvedValue({ width: 100, height: 100 });
+      mocks.systemMetadata.get.mockResolvedValue({ image: { extractEmbedded: false } });
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+      await sut.handleGenerateThumbnails({ id: asset.id });
+      expect(mocks.media.decodeImage).toHaveBeenCalledWith(asset.originalPath, expect.objectContaining({ size: 1440 }));
+    });
+
     it('should extract embedded image if enabled and available', async () => {
       const asset = AssetFactory.from({ originalFileName: 'file.dng' }).exif({ orientation: undefined }).build();
       mocks.media.getEmbeddedImages.mockResolvedValue([{ tag: 'JpgFromRaw', buffer: extractedBuffer }]);
