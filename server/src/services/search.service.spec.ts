@@ -410,6 +410,15 @@ describe(SearchService.name, () => {
       );
     });
 
+    it('should pass the requested sort order to the repository', async () => {
+      await sut.searchSmart(authStub.user1, { size: 100, query: 'test', order: AssetOrder.Desc });
+
+      expect(mocks.search.searchSmart).toHaveBeenCalledWith(
+        { page: 1, size: 100 },
+        expect.objectContaining({ orderDirection: AssetOrder.Desc }),
+      );
+    });
+
     it('should consider page and size parameters', async () => {
       await sut.searchSmart(authStub.user1, { query: 'test', page: 2, size: 50 });
 
