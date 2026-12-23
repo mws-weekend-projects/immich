@@ -1,21 +1,25 @@
+import { defaultLang } from '#lib/constants.ts';
+import { convertBCP47, getPreferredLocale } from '#lib/utils/i18n.ts';
 import { persisted } from 'svelte-persisted-store';
-import { browser } from '$app/environment';
-import { defaultLang } from '$lib/constants';
-import { convertBCP47, getPreferredLocale } from '$lib/utils/i18n';
+import { derived } from 'svelte/store';
+import { browser } from '$app/env';
 
 // Locale to use for formatting dates, numbers, etc.
-export const locale = persisted('locale', 'default', {
+export const localeSetting = persisted('locale', 'default', {
   serializer: {
     parse: (text) => convertBCP47(text) || 'default',
-    stringify: (object) => object ?? '',
+    stringify: (object = '') => object,
   },
 });
+
+const browserLocale = browser ? navigator.language : defaultLang.code;
+export const locale = derived(localeSetting, (value) => (value === 'default' ? browserLocale : value));
 
 const preferredLocale = browser ? getPreferredLocale() : undefined;
 export const lang = persisted<string>('lang', preferredLocale || defaultLang.code, {
   serializer: {
     parse: (text) => convertBCP47(text),
-    stringify: (object) => object ?? '',
+    stringify: (object = '') => object,
   },
 });
 
@@ -137,81 +141,4 @@ export const alwaysLoadOriginalVideo = persisted<boolean>('always-load-original-
 
 export const recentAlbumsDropdown = persisted<boolean>('recent-albums-open', true, {});
 
-export type AssetMetadataField =
-  'dateTime' | 'fileName' | 'path' | 'camera' | 'dimensions' | 'fileSize' | 'lens' | 'exposure';
-
-export type AssetMetadataOverlayMode = 'off' | 'compact' | 'detailed';
-
-export type AssetMetadataModeSettings = {
-  enabled: AssetMetadataField[];
-  order: AssetMetadataField[];
-  showLabels: boolean;
-};
-
-export type AssetMetadataOverlaySettings = {
-  mode: AssetMetadataOverlayMode;
-  delayMs: number;
-  compact: AssetMetadataModeSettings;
-  detailed: AssetMetadataModeSettings;
-};
-
-const assetMetadataFields: AssetMetadataField[] = [
-  'dateTime',
-  'fileName',
-  'path',
-  'camera',
-  'dimensions',
-  'fileSize',
-  'lens',
-  'exposure',
-];
-
-const defaultAssetMetadataOverlaySettings: AssetMetadataOverlaySettings = {
-  mode: 'off',
-  delayMs: 350,
-  compact: {
-    enabled: ['dateTime', 'camera', 'path'],
-    order: assetMetadataFields,
-    showLabels: true,
-  },
-  detailed: {
-    enabled: assetMetadataFields,
-    order: assetMetadataFields,
-    showLabels: true,
-  },
-};
-
-const normalizeAssetMetadataModeSettings = (
-  value: Partial<AssetMetadataModeSettings> | undefined,
-  defaults: AssetMetadataModeSettings,
-): AssetMetadataModeSettings => {
-  const order = [...(value?.order ?? []), ...defaults.order].filter(
-    (field, index, fields): field is AssetMetadataField =>
-      assetMetadataFields.includes(field) && fields.indexOf(field) === index,
-  );
-  const enabled = [...(value?.enabled ?? defaults.enabled)].filter(
-    (field, index, fields): field is AssetMetadataField =>
-      assetMetadataFields.includes(field) && fields.indexOf(field) === index,
-  );
-
-  return { order, enabled, showLabels: value?.showLabels ?? defaults.showLabels };
-};
-
-export const assetMetadataOverlaySettings = persisted<AssetMetadataOverlaySettings>(
-  'asset-metadata-overlay-settings',
-  defaultAssetMetadataOverlaySettings,
-  {
-    serializer: {
-      parse: (text) => {
-        const value = JSON.parse(text ?? 'null') as Partial<AssetMetadataOverlaySettings> | null;
-        return {
-          ...defaultAssetMetadataOverlaySettings,
-          ...value,
-          compact: normalizeAssetMetadataModeSettings(value?.compact, defaultAssetMetadataOverlaySettings.compact),
-          detailed: normalizeAssetMetadataModeSettings(value?.detailed, defaultAssetMetadataOverlaySettings.detailed),
-        };
-      },
-      stringify: JSON.stringify,
-    },
-  },
-);
+export const hideBackupsReminder = persisted<boolean>('hide-backups-reminder', false, {});

@@ -1,14 +1,13 @@
 <script lang="ts">
-  import BrokenAsset from '$lib/components/assets/BrokenAsset.svelte';
-  import Image from '$lib/components/Image.svelte';
+  import Image from '#lib/components/Image.svelte';
+  import BrokenAsset from '#lib/components/assets/BrokenAsset.svelte';
   import { Icon } from '@immich/ui';
   import { mdiEyeOffOutline } from '@mdi/js';
   import type { ClassValue } from 'svelte/elements';
 
   interface Props {
     url: string;
-    fallbackUrls?: string[];
-    altText: string | undefined;
+    altText: string | null | undefined;
     title?: string | null;
     heightStyle?: string | undefined;
     widthStyle: string;
@@ -27,7 +26,6 @@
 
   let {
     url,
-    fallbackUrls = [],
     altText,
     title = null,
     heightStyle = undefined,
@@ -47,19 +45,6 @@
 
   let loaded = $state(false);
   let errored = $state(false);
-  let fallbackIndex = $state(0);
-  let activeUrl = $state(url);
-
-  let candidateUrls = $derived([url, ...fallbackUrls].filter(Boolean));
-
-  $effect(() => {
-    // Reset the fallback chain when the asset URL changes.
-    candidateUrls;
-    activeUrl = url;
-    fallbackIndex = 0;
-    loaded = false;
-    errored = false;
-  });
 
   const setLoaded = () => {
     loaded = true;
@@ -67,13 +52,6 @@
   };
 
   const setErrored = () => {
-    if (fallbackIndex < candidateUrls.length - 1) {
-      fallbackIndex += 1;
-      activeUrl = candidateUrls[fallbackIndex];
-      loaded = false;
-      return;
-    }
-
     errored = true;
     onComplete?.(true);
   };
@@ -86,19 +64,18 @@
     border && 'border-3 border-immich-dark-primary/80 hover:border-immich-primary',
     'transition-shadow duration-150',
     highlighted && 'ring-4 ring-immich-primary dark:ring-immich-dark-primary',
+    hidden && 'grayscale-50 opacity-50',
   ]);
 
-  let style = $derived(
-    `width: ${widthStyle}; height: ${heightStyle ?? ''}; filter: ${hidden ? 'grayscale(50%)' : 'none'}; opacity: ${hidden ? '0.5' : '1'};`,
-  );
+  let style = $derived(`width: ${widthStyle}; height: ${heightStyle ?? ''};`);
 </script>
 
 {#if errored}
   <BrokenAsset class={[sharedClasses, brokenAssetClass]} width={widthStyle} height={heightStyle} />
 {:else}
-  {#key activeUrl}
+  {#key url}
     <Image
-      src={activeUrl}
+      src={url}
       onLoad={setLoaded}
       onError={setErrored}
       class={['bg-gray-300 object-cover dark:bg-gray-700', sharedClasses, imageClass]}

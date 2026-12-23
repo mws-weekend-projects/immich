@@ -1,8 +1,8 @@
-import type { AssetOrder, QueueResponseDto } from '@immich/sdk';
+import { MediaType } from '#lib/constants.ts';
+import type { QueueResponseDto } from '@immich/sdk';
 import type { ActionItem } from '@immich/ui';
 import type { DateTime } from 'luxon';
 import type { SvelteSet } from 'svelte/reactivity';
-import { MediaType } from '$lib/constants';
 
 export type LatLng = { lng: number; lat: number };
 
@@ -38,24 +38,24 @@ export enum OnboardingRole {
   USER = 'user',
 }
 
-export type SearchCameraFilter = {
+type SearchCameraFilter = {
   make?: string;
   model?: string;
   lensModel?: string;
 };
 
-export type SearchDateFilter = {
+type SearchDateFilter = {
   takenBefore?: DateTime;
   takenAfter?: DateTime;
 };
 
-export type SearchDisplayFilters = {
+type SearchDisplayFilters = {
   isNotInAlbum: boolean;
   isArchive: boolean;
   isFavorite: boolean;
 };
 
-export type SearchLocationFilter = {
+type SearchLocationFilter = {
   country?: string;
   state?: string;
   city?: string;
@@ -74,10 +74,17 @@ export type SearchFilter = {
   display: SearchDisplayFilters;
   mediaType: MediaType;
   rating?: number | null;
-  order?: AssetOrder;
 };
 
-export type JSONSchemaType = 'string' | 'number' | 'integer' | 'boolean' | 'object';
+export type PeopleFilter = {
+  sharedById?: string;
+  sharedWithId?: string;
+  isFavorite?: boolean;
+  isHidden?: boolean;
+  name?: string;
+};
+
+type JSONSchemaType = 'string' | 'number' | 'integer' | 'boolean' | 'object';
 
 export type JSONSchemaProperty = {
   type: JSONSchemaType;
@@ -93,7 +100,7 @@ export type JSONSchemaProperty = {
   properties?: Record<string, JSONSchemaProperty>;
   required?: string[];
   uiHint?: {
-    type?: 'AlbumId' | 'AssetId' | 'PersonId' | 'TagId';
+    type?: 'AlbumId' | 'AssetId' | 'PersonId' | 'TagId' | 'TagValue';
     order?: number;
   };
 };

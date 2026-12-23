@@ -1,25 +1,21 @@
 <script lang="ts">
-  import { focusOutside } from '$lib/actions/focus-outside';
-  import { shortcuts } from '$lib/actions/shortcut';
-  import { Route } from '$lib/route';
-  import { searchStore } from '$lib/stores/search.svelte';
-  import { handlePromiseError } from '$lib/utils';
-  import { generateId } from '$lib/utils/generate-id';
-  import { IconButton } from '@immich/ui';
+  import { focusOutside } from '#lib/actions/focus-outside.ts';
+  import { searchManager } from '#lib/managers/search-manager.svelte.ts';
+  import { Route } from '#lib/route.ts';
+  import { searchStore } from '#lib/stores/search.svelte.ts';
+  import { handlePromiseError } from '#lib/utils.ts';
+  import { IconButton, shortcuts } from '@immich/ui';
   import { mdiClose, mdiMagnify } from '@mdi/js';
   import { onDestroy, tick } from 'svelte';
   import { t } from 'svelte-i18n';
   import SearchFilters from './SearchFilters.svelte';
-  import { searchManager } from '$lib/managers/search-manager.svelte';
-  import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
   import { getSearchTypePlaceholder, isPopoverContent } from './search-bar-utils';
 
   type Props = {
     grayTheme: boolean;
-    lockMobilePageScroll?: boolean;
   };
 
-  let { grayTheme, lockMobilePageScroll = false }: Props = $props();
+  let { grayTheme }: Props = $props();
 
   let showClearIcon = $derived(searchManager.filter.query.length > 0);
   let placeholder = $derived(
@@ -31,30 +27,10 @@
   let showSuggestions = $state(false);
   let selectedId: string | undefined = $state();
 
-  const listboxId = generateId();
-  const searchTypeId = generateId();
+  const listboxId = $props.id();
 
   onDestroy(() => {
     searchStore.isSearchEnabled = false;
-  });
-
-  $effect(() => {
-    if (!lockMobilePageScroll || !showSuggestions || !mediaQueryManager.maxMd) {
-      return;
-    }
-
-    const html = document.documentElement;
-    const body = document.body;
-    const previousHtmlOverflow = html.style.overflow;
-    const previousBodyOverflow = body.style.overflow;
-
-    html.style.overflow = 'hidden';
-    body.style.overflow = 'hidden';
-
-    return () => {
-      html.style.overflow = previousHtmlOverflow;
-      body.style.overflow = previousBodyOverflow;
-    };
   });
 
   const handleSearch = async () => {
@@ -158,9 +134,9 @@
   };
 </script>
 
-<svelte:document use:shortcuts={[{ shortcut: { ctrl: true, key: 'k' }, onShortcut: () => input?.select() }]} />
+<svelte:window {@attach shortcuts([{ shortcut: { ctrl: true, key: 'k' }, onShortcut: () => input?.select() }])} />
 
-<div class="relative z-auto w-full" use:focusOutside={{ onFocusOut }} tabindex="-1">
+<div class="relative z-auto w-full" {@attach focusOutside({ onFocusOut })} tabindex="-1">
   <form
     draggable="false"
     autocomplete="off"
@@ -171,7 +147,7 @@
     onfocusin={onFocusIn}
     role="search"
   >
-    <div use:focusOutside={{ onFocusOut: onDropdownFocusOut }} tabindex="-1">
+    <div {@attach focusOutside({ onFocusOut: onDropdownFocusOut })} tabindex="-1">
       <label for="main-search-bar" class="sr-only">{$t('search_your_photos')}</label>
       <input
         type="text"
@@ -194,14 +170,13 @@
         aria-activedescendant={selectedId ?? ''}
         aria-expanded={showSuggestions}
         aria-autocomplete="list"
-        aria-describedby={searchTypeId}
-        use:shortcuts={[
+        {@attach shortcuts([
           { shortcut: { key: 'Escape' }, onShortcut: onEscape },
           { shortcut: { key: 'ArrowUp' }, onShortcut: () => onArrow(-1) },
           { shortcut: { key: 'ArrowDown' }, onShortcut: () => onArrow(1) },
           { shortcut: { key: 'Enter' }, onShortcut: onEnter, preventDefault: false },
           { shortcut: { key: 'ArrowDown', alt: true }, onShortcut: openDropdown },
-        ]}
+        ])}
       />
 
       <SearchFilters

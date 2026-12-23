@@ -1,7 +1,9 @@
 <script lang="ts">
-  import SearchHistorySection from './SearchHistorySection.svelte';
-  import { t } from 'svelte-i18n';
-  import { fly } from 'svelte/transition';
+  import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+  import { searchManager } from '#lib/managers/search-manager.svelte.ts';
+  import { createQuery } from '#lib/queries/client.ts';
+  import { getAllTagsQuery } from '#lib/queries/tag.query.ts';
+  import { type PersonResponseDto } from '@immich/sdk';
   import { Button, Text } from '@immich/ui';
   import {
     mdiAccount,
@@ -14,18 +16,20 @@
     mdiTagMultiple,
     mdiTune,
   } from '@mdi/js';
-  import SearchLocationSection from './SearchLocationSection.svelte';
-  import { getAllTags, type PersonResponseDto, type TagResponseDto } from '@immich/sdk';
-  import SearchMediaSection from './SearchMediaSection.svelte';
+  import { onMount } from 'svelte';
+  import { t } from 'svelte-i18n';
+  import { fly } from 'svelte/transition';
+  import SearchButton from './SearchButton.svelte';
   import SearchCameraSection from './SearchCameraSection.svelte';
   import SearchDateSection from './SearchDateSection.svelte';
+  import SearchDisplaySection from './SearchDisplaySection.svelte';
+  import SearchHistorySection from './SearchHistorySection.svelte';
+  import SearchLocationSection from './SearchLocationSection.svelte';
+  import SearchMediaSection from './SearchMediaSection.svelte';
   import SearchPeopleSection from './SearchPeopleSection.svelte';
+  import SearchRatingsSection from './SearchRatingsSection.svelte';
   import SearchTagsSection from './SearchTagsSection.svelte';
   import SearchTextSection from './SearchTextSection.svelte';
-  import SearchDisplaySection from './SearchDisplaySection.svelte';
-  import SearchSortSection from './SearchSortSection.svelte';
-  import SearchRatingsSection from './SearchRatingsSection.svelte';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
   import {
     getPeople,
     getSearchDatePreset,
@@ -36,9 +40,6 @@
     getSearchTagsTitle,
     getSearchTypeTitle,
   } from './search-bar-utils';
-  import { onMount } from 'svelte';
-  import { searchManager } from '$lib/managers/search-manager.svelte';
-  import SearchButton from './SearchButton.svelte';
 
   interface Props {
     id: string;
@@ -66,8 +67,8 @@
   let showAdvanced = $state(false);
   let peoplePromise = $state<Promise<PersonResponseDto[]>>();
   let people = $state<PersonResponseDto[]>();
-  let tagsPromise = $state<Promise<TagResponseDto[]>>();
-  let tags = $state<TagResponseDto[]>();
+  const tagsQuery = createQuery(() => ({ ...getAllTagsQuery(), enabled: !!searchManager.filter.tagIds?.size }));
+  const tags = $derived(tagsQuery.data);
 
   let typeTitle = $derived(getSearchTypeTitle(searchManager.filter.queryType));
   let peopleTitle = $state<string>();
@@ -135,7 +136,10 @@
     searchManager.filter.display.isArchive ||
       searchManager.filter.display.isFavorite ||
       searchManager.filter.display.isNotInAlbum ||
-      searchManager.filter.rating,
+      searchManager.filter.camera.make !== undefined ||
+      searchManager.filter.camera.model !== undefined ||
+      searchManager.filter.camera.lensModel !== undefined ||
+      searchManager.filter.rating !== undefined,
   );
 
   const clear = () => {
@@ -148,11 +152,6 @@
       peoplePromise = getPeople(searchManager.filter.personIds);
       void peoplePromise.then((res) => (people = res));
     }
-
-    if (searchManager.filter.tagIds?.size && !tagsPromise) {
-      tagsPromise = getAllTags();
-      void tagsPromise.then((res) => (tags = res));
-    }
   });
 
   $effect(() => {
@@ -162,8 +161,10 @@
   });
 
   $effect(() => {
-    if (tags) {
-      tagsTitle = getSearchTagsTitle(tags, searchManager.filter.tagIds!);
+    if (searchManager.filter.tagIds === null) {
+      tagsTitle = $t('untagged');
+    } else if (tags) {
+      tagsTitle = getSearchTagsTitle(tags, searchManager.filter.tagIds);
     }
   });
 
@@ -190,102 +191,87 @@
   {#if isOpen}
     <div
       transition:fly={{ y: 25, duration: 250 }}
-      data-testid="search-filter-panel"
-      class="absolute z-1 w-full rounded-b-3xl bg-white shadow-[0_8px_20px_rgba(0,0,0,0.12)] transition-all max-md:flex max-md:max-h-[calc(100dvh-var(--navbar-height-md)-1rem)] max-md:flex-col max-md:overflow-hidden max-md:text-sm dark:bg-immich-dark-gray dark:text-gray-300"
+      class="absolute z-1 max-h-[80svh] w-full overflow-y-auto rounded-b-3xl bg-white shadow-[0_8px_20px_rgba(0,0,0,0.12)] transition-all dark:bg-immich-dark-gray dark:text-gray-300"
     >
+      <SearchHistorySection
+        bind:this={searchHistory}
+        {onSelectSearchTerm}
+        {onClearSearchTerm}
+        {onClearAllSearchTerms}
+        {onActiveSelectionChange}
+      />
+      <div class="px-5">
+        <Text class="py-5" fontWeight="medium" aria-hidden={true}>{$t('filter_by')}</Text>
+        <div class="flex flex-wrap gap-2">
+          {#each filters as item (item.name)}
+            <SearchButton
+              active={activeFilter === item.name || Boolean(item.activeTitle())}
+              leadingIcon={item.icon}
+              class={activeFilter === item.name ? 'border-2' : undefined}
+              onclick={() => (activeFilter = item.name)}
+            >
+              {item.activeTitle() ?? item.title}
+            </SearchButton>
+          {/each}
+        </div>
+      </div>
+      {#if activeFilter}
+        <div class="px-5 pt-5">
+          {#if activeFilter === 'type'}
+            <SearchTextSection />
+          {:else if activeFilter === 'people'}
+            <SearchPeopleSection bind:title={peopleTitle} parentPromise={peoplePromise} />
+          {:else if activeFilter === 'date'}
+            <SearchDateSection />
+          {:else if activeFilter === 'places'}
+            <SearchLocationSection />
+          {:else if activeFilter === 'tags'}
+            <SearchTagsSection bind:title={tagsTitle} />
+          {:else if activeFilter === 'media'}
+            <SearchMediaSection />
+          {/if}
+        </div>
+      {/if}
       <div
-        data-testid="search-filter-scroll-area"
-        class="max-md:min-h-0 max-md:overflow-y-auto max-md:overscroll-contain"
+        class="grid transition-[grid-template-rows] duration-200 ease-in-out {showAdvanced
+          ? 'grid-rows-[1fr]'
+          : 'grid-rows-[0fr]'}"
+        inert={!showAdvanced}
       >
-        <SearchHistorySection
-          bind:this={searchHistory}
-          {onSelectSearchTerm}
-          {onClearSearchTerm}
-          {onClearAllSearchTerms}
-          {onActiveSelectionChange}
-        />
-        <div class="px-5 max-md:px-3">
-          <Text class="py-3 md:py-5" fontWeight="medium" aria-hidden={true}>{$t('filter_by')}</Text>
-          <div class="flex flex-wrap gap-2">
-            {#each filters as item (item.name)}
-              <SearchButton
-                active={activeFilter === item.name || Boolean(item.activeTitle())}
-                leadingIcon={item.icon}
-                class={activeFilter === item.name ? 'border-2' : undefined}
-                onclick={() => (activeFilter = item.name)}
-              >
-                {item.activeTitle() ?? item.title}
-              </SearchButton>
-            {/each}
-          </div>
-        </div>
-        <div class="px-5 pt-5 max-md:px-3 max-md:pt-3">
-          <SearchSortSection />
-        </div>
-        {#if activeFilter}
-          <div class="px-5 pt-5 max-md:px-3 max-md:pt-3">
-            {#if activeFilter === 'type'}
-              <SearchTextSection />
-            {:else if activeFilter === 'people'}
-              <SearchPeopleSection bind:title={peopleTitle} parentPromise={peoplePromise} />
-            {:else if activeFilter === 'date'}
-              <SearchDateSection />
-            {:else if activeFilter === 'places'}
-              <SearchLocationSection />
-            {:else if activeFilter === 'tags'}
-              <SearchTagsSection bind:title={tagsTitle} parentPromise={tagsPromise} />
-            {:else if activeFilter === 'media'}
-              <SearchMediaSection />
+        <div class="overflow-hidden">
+          <div class="my-5 h-px w-full bg-light-200 dark:bg-dark-600"></div>
+          <div class="px-5">
+            <SearchCameraSection />
+            {#if authManager.authenticated && authManager.preferences.ratings.enabled}
+              <SearchRatingsSection />
             {/if}
-          </div>
-        {/if}
-        <div
-          class="grid transition-[grid-template-rows] duration-200 ease-in-out {showAdvanced
-            ? 'grid-rows-[1fr]'
-            : 'grid-rows-[0fr]'}"
-          inert={!showAdvanced}
-        >
-          <div class="overflow-hidden">
-            <div class="my-3 h-px w-full bg-light-200 md:my-5 dark:bg-dark-600"></div>
-            <div class="px-5 max-md:px-3">
-              <SearchCameraSection />
-              {#if authManager.authenticated && authManager.preferences.ratings.enabled}
-                <SearchRatingsSection />
-              {/if}
-              <SearchDisplaySection />
-            </div>
+            <SearchDisplaySection />
           </div>
         </div>
       </div>
-      <div data-testid="search-filter-footer" class="max-md:shrink-0">
-        <div class="my-3 h-px w-full bg-light-200 md:my-5 dark:bg-dark-600"></div>
-        <div class="flex gap-2 px-5 pb-5 max-md:grid max-md:grid-cols-2 max-md:gap-2 max-md:px-3 max-md:pb-3">
-          <Button
-            size="small"
-            variant={advancedFiltersSet ? 'outline' : 'ghost'}
-            leadingIcon={mdiTune}
-            trailingIcon={showAdvanced ? mdiChevronUp : mdiChevronDown}
-            class="max-md:col-span-2 max-md:min-h-11 max-md:w-full"
-            onclick={() => (showAdvanced = !showAdvanced)}>{$t('advanced_filters')}</Button
-          >
-          <div class="flex-1 max-md:hidden"></div>
-          <Button
-            size="small"
-            shape="round"
-            variant="outline"
-            color="secondary"
-            data-testid="search-filter-clear"
-            class="bg-transparent max-md:min-h-11 max-md:w-full max-md:min-w-0"
-            onclick={() => clear()}>{$t('clear_all')}</Button
-          >
-          <Button
-            size="small"
-            shape="round"
-            data-testid="search-filter-submit"
-            class="max-md:min-h-11 max-md:w-full max-md:min-w-0"
-            onclick={() => onSearch()}>{$t('search')}</Button
-          >
-        </div>
+      <div class="my-5 h-px w-full bg-light-200 dark:bg-dark-600"></div>
+      <div class="flex flex-wrap gap-2 px-5 pb-5">
+        <Button
+          size="small"
+          variant={advancedFiltersSet ? 'outline' : 'ghost'}
+          leadingIcon={mdiTune}
+          trailingIcon={showAdvanced ? mdiChevronUp : mdiChevronDown}
+          onclick={() => (showAdvanced = !showAdvanced)}
+        >
+          {$t('advanced_filters')}
+        </Button>
+        <div class="flex-1"></div>
+        <Button
+          size="small"
+          shape="round"
+          variant="outline"
+          color="secondary"
+          class="bg-transparent"
+          onclick={() => clear()}
+        >
+          {$t('clear_all')}
+        </Button>
+        <Button size="small" shape="round" onclick={() => onSearch()}>{$t('search')}</Button>
       </div>
     </div>
   {/if}
