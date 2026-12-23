@@ -89,7 +89,7 @@
 
     return [
       getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey: asset.thumbhash }),
-      getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Original, cacheKey: asset.thumbhash }),
+      getAssetMediaUrl({ id: asset.id, size: 'original', cacheKey: asset.thumbhash }),
     ];
   });
 
