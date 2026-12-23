@@ -1308,8 +1308,7 @@ describe(MediaService.name, () => {
     it('should skip generating full-size preview for web-friendly images', async () => {
       const asset = AssetFactory.from().exif().build();
       mocks.systemMetadata.get.mockResolvedValue({ image: { fullsize: { enabled: true } } });
-      mocks.media.getEmbeddedImages.mockResolvedValue([{ tag: 'JpgFromRaw', buffer: extractedBuffer }]);
-      mocks.media.getImageMetadata.mockResolvedValue({ width: 3840, height: 2160 });
+      mocks.media.getEmbeddedImages.mockResolvedValue([]);
       mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
 
       await sut.handleGenerateThumbnails({ id: asset.id });
