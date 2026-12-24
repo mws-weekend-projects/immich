@@ -55,10 +55,16 @@
   type SearchTerms = MetadataSearchDto & Pick<SmartSearchDto, 'query' | 'queryAssetId'>;
   let searchQuery = $derived(page.url.searchParams.get(QueryParameter.QUERY));
   let terms = $derived<SearchTerms>(searchQuery ? JSON.parse(searchQuery) : {});
-  let searchTermKeys = $derived(getObjectKeys(terms));
-
-  const isSmartSearch = $derived(('query' in terms || 'queryAssetId' in terms) && config.machineLearning.clip.enabled);
-  const searchDto = $derived({ withExif: true, visibility: AssetVisibility.Timeline, ...terms });
+  const hasContextQuery = $derived(!!terms.query || !!terms.queryAssetId);
+  let searchTermKeys = $derived(getObjectKeys(terms).filter((key) => !(hasContextQuery && key === 'order')));
+  const isSmartSearch = $derived(hasContextQuery && config.machineLearning.clip.enabled);
+  const searchDto = $derived.by(() => {
+    if (hasContextQuery) {
+      const { order: _, ...smartTerms } = terms;
+      return { withExif: true, visibility: AssetVisibility.Timeline, ...smartTerms };
+    }
+    return { withExif: true, visibility: AssetVisibility.Timeline, ...terms };
+  });
   const searchOptions = $derived(
     isSmartSearch ? searchSmartQuery({ ...searchDto, language: $lang }) : searchAssetsQuery(searchDto),
   );

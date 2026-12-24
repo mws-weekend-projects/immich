@@ -837,6 +837,7 @@
   "connected_to": "Verbunden mit",
   "contain": "Vollständig",
   "context": "Kontext",
+  "context_search_sorted_by_relevance": "Ergebnisse der Kontextsuche werden nach Relevanz sortiert.",
   "continue": "Fortsetzen",
   "control_bottom_app_bar_add_tags": "Tags hinzufügen",
   "control_bottom_app_bar_delete_from_local": "Vom Gerät löschen",

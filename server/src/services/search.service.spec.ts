@@ -422,12 +422,13 @@ describe(SearchService.name, () => {
       );
     });
 
-    it('should pass the requested sort order to the repository', async () => {
-      await sut.searchSmart(authStub.user1, { size: 100, query: 'test', order: AssetOrder.Desc });
+    it.each([AssetOrder.Asc, AssetOrder.Desc])('ignores legacy %s order for smart search', async (order) => {
+      const legacyRequest = { size: 100, query: 'test', order };
+      await sut.searchSmart(authStub.user1, legacyRequest);
 
       expect(mocks.search.searchSmart).toHaveBeenCalledWith(
         { page: 1, size: 100 },
-        expect.objectContaining({ orderDirection: AssetOrder.Desc }),
+        expect.not.objectContaining({ orderDirection: expect.anything() }),
       );
     });
 

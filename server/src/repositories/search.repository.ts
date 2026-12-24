@@ -341,10 +341,9 @@ export class SearchRepository {
       const query = searchAssetBuilderLegacy(trx, options)
         .select(columns.searchAsset)
         .innerJoin('smart_search', 'asset.id', 'smart_search.assetId');
-      const orderedQuery = options.orderDirection
-        ? query.orderBy('asset.localDateTime', options.orderDirection).orderBy('asset.id', options.orderDirection)
-        : query.orderBy(sql`smart_search.embedding <=> ${options.embedding}`).orderBy('asset.id', 'asc');
-      const items = await orderedQuery
+      const items = await query
+        .orderBy(sql`smart_search.embedding <=> ${options.embedding}`)
+        .orderBy('asset.id', 'asc')
         .limit(pagination.size + 1)
         .offset((pagination.page - 1) * pagination.size)
         .execute();

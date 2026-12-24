@@ -26,6 +26,11 @@ class SearchManager {
 
   setQueryType(queryType: SearchFilter['queryType']) {
     this.#filter.queryType = queryType;
+    if (queryType === QueryType.SMART) {
+      this.#filter.order = undefined;
+    } else {
+      this.#filter.queryAssetId = undefined;
+    }
     localStorage.setItem(QUERY_TYPE_STORAGE_KEY, queryType);
   }
 
@@ -35,7 +40,8 @@ class SearchManager {
 
   #fromQuery(searchQuery: MetadataSearchDto | SmartSearchDto): SearchFilter {
     let query = 'query' in searchQuery && searchQuery.query ? searchQuery.query : '';
-    let queryType = query ? QueryType.SMART : this.#defaultQueryType();
+    let queryType =
+      query || ('queryAssetId' in searchQuery && searchQuery.queryAssetId) ? QueryType.SMART : this.#defaultQueryType();
 
     if ('originalFileName' in searchQuery && searchQuery.originalFileName) {
       query = searchQuery.originalFileName;
@@ -95,7 +101,12 @@ class SearchManager {
             ? MediaType.Video
             : MediaType.All,
       rating: searchQuery.rating,
-      order: searchQuery.order,
+      order:
+        ('query' in searchQuery && !!searchQuery.query) || ('queryAssetId' in searchQuery && !!searchQuery.queryAssetId)
+          ? undefined
+          : 'order' in searchQuery
+            ? searchQuery.order
+            : undefined,
     };
   }
 
@@ -135,7 +146,7 @@ class SearchManager {
       tagIds: this.filter.tagIds === null ? null : this.filter.tagIds.size > 0 ? [...this.filter.tagIds] : undefined,
       type,
       rating: this.filter.rating,
-      ...(this.filter.order ? { order: this.filter.order } : {}),
+      ...(this.filter.queryType !== QueryType.SMART && this.filter.order && { order: this.filter.order }),
     };
   }
 
