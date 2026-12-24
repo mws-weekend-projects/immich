@@ -22,6 +22,8 @@ enum AppLifeCycleEnum { active, inactive, paused, resumed, detached, hidden }
 class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
   final Ref _ref;
   bool _wasPaused = false;
+  bool _firstLaunch = true;
+  bool _fullSyncPending = false;
 
   // Add operation coordination
   Completer<void>? _resumeOperation;
@@ -30,6 +32,8 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
   final _log = Logger("AppLifeCycleNotifier");
 
   AppLifeCycleNotifier(this._ref) : super(AppLifeCycleEnum.active);
+
+  void requestFullResume() => _fullSyncPending = true;
 
   Future<void> handleAppResume() async {
     state = AppLifeCycleEnum.resumed;
@@ -61,34 +65,33 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
   }
 
   Future<void> _performResume() async {
+    if (_firstLaunch) {
+      // a delta sync can miss photos taken after a background launch
+      _fullSyncPending =
+          await _ref.read(backgroundWorkerFgServiceProvider).wasLaunchedInBackground() || _fullSyncPending;
+      _firstLaunch = false;
+    }
+
     // no need to resume because app was never really paused
-    if (!_wasPaused) {
+    if (!_wasPaused && !_fullSyncPending) {
       _log.info("Resume skipped, app was never paused");
       return;
     }
     _wasPaused = false;
 
+    await _handleBetaTimelineResume();
+  }
+
+  Future<void> _checkServer() async {
     final isAuthenticated = _ref.read(authProvider).isAuthenticated;
 
     // Needs to be logged in
     if (isAuthenticated) {
       // switch endpoint if needed
-      final endpoint = await _ref.read(authProvider.notifier).setOpenApiServiceEndpoint();
-      _log.info("Using server URL: $endpoint");
+      await _ref.read(authProvider.notifier).setOpenApiServiceEndpoint();
 
       await _ref.read(serverInfoProvider.notifier).getServerVersion();
     }
-
-    if (!_shouldContinueOperation()) {
-      _wasPaused = true;
-      return;
-    }
-    _ref.read(websocketProvider.notifier).connect();
-    await _handleBetaTimelineResume();
-
-    await _ref.read(notificationPermissionProvider.notifier).getNotificationPermission();
-
-    await _ref.read(galleryPermissionNotifier.notifier).getGalleryPermissionStatus();
   }
 
   Future<void> _safeRun(Future<void> Function() action, String debugName) async {
@@ -104,10 +107,18 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
   }
 
   Future<void> _handleBetaTimelineResume() async {
+    // not awaited yet, local sync should not wait for the server
+    final serverCheck = _safeRun(_checkServer, "checkServer");
+
     unawaited(_ref.read(backgroundWorkerLockServiceProvider).lock());
 
     // Give isolates time to complete any ongoing database transactions
     await Future.delayed(const Duration(milliseconds: 500));
+
+    if (!_shouldContinueOperation()) {
+      _wasPaused = true;
+      return;
+    }
 
     final backgroundManager = _ref.read(backgroundSyncProvider);
 
@@ -116,12 +127,28 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     // clears the task refs synchronously, so the syncs below see a clean slate.
     unawaited(backgroundManager.cancelResumeSyncs());
 
+    final localSync = _safeRun(() async {
+      final full = CurrentPlatform.isAndroid || _fullSyncPending;
+      final finished = await backgroundManager.syncLocal(full: full);
+      if (full && finished) {
+        _fullSyncPending = false;
+      }
+    }, "syncLocal");
+
+    await serverCheck;
+
+    if (!_shouldContinueOperation()) {
+      _wasPaused = true;
+      return;
+    }
+    _ref.read(websocketProvider.notifier).connect();
+
     final isAlbumLinkedSyncEnable = _ref.read(appConfigProvider).backup.syncAlbums;
 
     try {
       bool syncSuccess = false;
       await Future.wait([
-        _safeRun(() => backgroundManager.syncLocal(full: CurrentPlatform.isAndroid), "syncLocal"),
+        localSync,
         _safeRun(() async {
           syncSuccess = await backgroundManager.syncRemote();
         }, "syncRemote"),
@@ -146,6 +173,10 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     } catch (e, stackTrace) {
       _log.severe("Error during background sync", e, stackTrace);
     }
+
+    await _ref.read(notificationPermissionProvider.notifier).getNotificationPermission();
+
+    await _ref.read(galleryPermissionNotifier.notifier).getGalleryPermissionStatus();
   }
 
   Future<void> _resumeBackup() async {

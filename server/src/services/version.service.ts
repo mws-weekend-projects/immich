@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DateTime } from 'luxon';
 import { SemVer, diff, intersects, lt } from 'semver';
-import type { ArgOf } from 'src/repositories/event.repository.js';
-import type { VersionCheckMetadata } from 'src/types.js';
 import { serverVersion } from 'src/constants.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { ReleaseEventV1, ReleaseType, ServerVersionResponseDto } from 'src/dtos/server.dto.js';
@@ -16,7 +14,9 @@ import {
   ReleaseChannel,
   SystemMetadataKey,
 } from 'src/enum.js';
+import type { ArgOf } from 'src/repositories/event.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import type { VersionCheckMetadata } from 'src/types.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 
 const asNotification = (
@@ -62,16 +62,18 @@ export class VersionService extends BaseService {
         return;
       }
 
-      if (previous.version !== current) {
-        const previousVersion = new SemVer(previous.version);
+      if (previous.version === current) {
+        return;
+      }
 
-        this.logger.log(`Adding ${current} to upgrade history`);
-        await this.versionRepository.create({ version: current });
+      const previousVersion = new SemVer(previous.version);
 
-        const isNeedsNewMemories = lt(previousVersion, '1.129.0');
-        if (isNeedsNewMemories) {
-          await this.jobRepository.queue({ name: JobName.MemoryGenerate });
-        }
+      this.logger.log(`Adding ${current} to upgrade history`);
+      await this.versionRepository.create({ version: current });
+
+      const isNeedsNewMemories = lt(previousVersion, '1.129.0');
+      if (isNeedsNewMemories) {
+        await this.jobRepository.queue({ name: JobName.MemoryGenerate });
       }
     });
   }

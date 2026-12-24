@@ -1,11 +1,13 @@
+import { MediaType, QueryType, validQueryTypes } from '#lib/constants.ts';
+import { Route } from '#lib/route.ts';
+import type { SearchFilter } from '#lib/types.ts';
+import { asLocalTimeISO, parseUtcDate } from '#lib/utils/date-time.ts';
 import { AssetTypeEnum, AssetVisibility, type MetadataSearchDto, type SmartSearchDto } from '@immich/sdk';
 import type { DateTime } from 'luxon';
 import { SvelteSet } from 'svelte/reactivity';
 import { goto } from '$app/navigation';
-import { MediaType, QueryType, validQueryTypes } from '$lib/constants';
-import { Route } from '$lib/route';
-import type { SearchFilter } from '$lib/types';
-import { asLocalTimeISO, parseUtcDate } from '$lib/utils/date-time';
+
+const QUERY_TYPE_STORAGE_KEY = 'searchQueryType';
 
 class SearchManager {
   #filter = $state<SearchFilter>(this.#fromQuery({}));
@@ -22,13 +24,24 @@ class SearchManager {
     this.#filter = this.#fromQuery(query);
   }
 
+  setQueryType(queryType: SearchFilter['queryType']) {
+    this.#filter.queryType = queryType;
+    if (queryType === QueryType.SMART) {
+      this.#filter.order = undefined;
+    } else {
+      this.#filter.queryAssetId = undefined;
+    }
+    localStorage.setItem(QUERY_TYPE_STORAGE_KEY, queryType);
+  }
+
   async submit() {
     await goto(Route.search(this.#toQuery()));
   }
 
   #fromQuery(searchQuery: MetadataSearchDto | SmartSearchDto): SearchFilter {
     let query = 'query' in searchQuery && searchQuery.query ? searchQuery.query : '';
-    let queryType = query ? QueryType.SMART : this.#defaultQueryType();
+    let queryType =
+      query || ('queryAssetId' in searchQuery && searchQuery.queryAssetId) ? QueryType.SMART : this.#defaultQueryType();
 
     if ('originalFileName' in searchQuery && searchQuery.originalFileName) {
       query = searchQuery.originalFileName;
@@ -79,7 +92,7 @@ class SearchManager {
       display: {
         isArchive: searchQuery.visibility === AssetVisibility.Archive,
         isFavorite: searchQuery.isFavorite ?? false,
-        isNotInAlbum: 'isNotInAlbum' in searchQuery ? (searchQuery.isNotInAlbum ?? false) : false,
+        isNotInAlbum: 'isNotInAlbum' in searchQuery && (searchQuery.isNotInAlbum ?? false),
       },
       mediaType:
         searchQuery.type === AssetTypeEnum.Image
@@ -88,7 +101,12 @@ class SearchManager {
             ? MediaType.Video
             : MediaType.All,
       rating: searchQuery.rating,
-      order: searchQuery.order,
+      order:
+        ('query' in searchQuery && !!searchQuery.query) || ('queryAssetId' in searchQuery && !!searchQuery.queryAssetId)
+          ? undefined
+          : 'order' in searchQuery
+            ? searchQuery.order
+            : undefined,
     };
   }
 
@@ -128,7 +146,7 @@ class SearchManager {
       tagIds: this.filter.tagIds === null ? null : this.filter.tagIds.size > 0 ? [...this.filter.tagIds] : undefined,
       type,
       rating: this.filter.rating,
-      ...(this.filter.order ? { order: this.filter.order } : {}),
+      ...(this.filter.queryType !== QueryType.SMART && this.filter.order && { order: this.filter.order }),
     };
   }
 
@@ -145,7 +163,7 @@ class SearchManager {
   }
 
   #defaultQueryType(): QueryType {
-    const storedQueryType = localStorage.getItem('searchQueryType') as QueryType;
+    const storedQueryType = localStorage.getItem(QUERY_TYPE_STORAGE_KEY) as QueryType;
     return validQueryTypes.has(storedQueryType) ? storedQueryType : QueryType.SMART;
   }
 }

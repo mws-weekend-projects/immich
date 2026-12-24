@@ -1,7 +1,12 @@
-FROM node:24.20.0-trixie-slim@sha256:50c3b2f6988dfc307b86e5301d69611af31f4789bdf232863b07d3b02fe55ae0
-WORKDIR /usr/src/app
+FROM ghcr.io/immich-app/base-server-dev:202612190043@sha256:e71d7c0dd51e25069d7b295b698bd5a91156df4d917250debb42790c6c459d5b
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+  CI=1 \
+  COREPACK_HOME=/tmp
 
-RUN corepack enable
+RUN npm install --global corepack@latest && \
+  corepack enable pnpm
+
+WORKDIR /usr/src/app
 
 COPY package* pnpm* .pnpmfile.cjs ./
 COPY ./packages/e2e-auth-server/package.json ./packages/e2e-auth-server/

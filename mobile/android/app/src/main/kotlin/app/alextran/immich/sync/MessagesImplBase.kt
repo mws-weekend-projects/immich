@@ -82,6 +82,7 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
       add(MediaStore.MediaColumns.HEIGHT)
       add(MediaStore.MediaColumns.DURATION)
       add(MediaStore.MediaColumns.ORIENTATION)
+      add(MediaStore.MediaColumns.SIZE)
       // IS_FAVORITE is only available on Android 11 and above
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         add(MediaStore.MediaColumns.IS_FAVORITE)
@@ -149,6 +150,7 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
         val durationColumn = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DURATION)
         val orientationColumn =
           c.getColumnIndexOrThrow(MediaStore.MediaColumns.ORIENTATION)
+        val sizeColumn = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
         val favoriteColumn = c.getColumnIndex(MediaStore.MediaColumns.IS_FAVORITE)
         val specialFormatColumn = c.getColumnIndex(SPECIAL_FORMAT_COLUMN)
         val xmpColumn = c.getColumnIndex(MediaStore.MediaColumns.XMP)
@@ -175,17 +177,19 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
             MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO -> 2L
             else -> 0L
           }
-          // Date taken is milliseconds since epoch, Date added is seconds since epoch
-          val createdAt = (c.getLong(dateTakenColumn).takeIf { it > 0 }?.div(1000))
-            ?: c.getLong(dateAddedColumn)
-          // Date modified is seconds since epoch
+          // Date taken is in ms; added/modified are in seconds, and modified can be 0 when unset.
+          // If EXIF date taken exists use it, else if modified is empty use added, else the earliest of the two.
           val modifiedAt = c.getLong(dateModifiedColumn)
+          val addedAt = c.getLong(dateAddedColumn)
+          val createdAt = (c.getLong(dateTakenColumn).takeIf { it > 0 }?.div(1000))
+            ?: if (modifiedAt <= 0) addedAt else minOf(modifiedAt, addedAt)
           val width = c.getInt(widthColumn).toLong()
           val height = c.getInt(heightColumn).toLong()
           // Duration is milliseconds
           val duration = if (rawMediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE) 0L
           else c.getLong(durationColumn)
           val orientation = c.getInt(orientationColumn)
+          val size = c.getLong(sizeColumn)
           val isFavorite = if (favoriteColumn == -1) false else c.getInt(favoriteColumn) != 0
 
           val playbackStyle = detectPlaybackStyle(
@@ -204,6 +208,7 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
             duration,
             0L,
             isFavorite,
+            size = size,
             playbackStyle = playbackStyle,
           )
           yield(AssetResult.ValidAsset(asset, bucketId))
@@ -314,13 +319,14 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
     val selection =
       "(${MediaStore.Files.FileColumns.BUCKET_ID} IS NOT NULL) AND $MEDIA_SELECTION"
 
-    getCursor(
+    val cursor = getCursor(
       MediaStore.VOLUME_EXTERNAL,
       selection,
       MEDIA_SELECTION_ARGS,
       projection,
       "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
-    )?.use { cursor ->
+    ) ?: error("MediaStore album query failed")
+    cursor.use {
       val bucketIdColumn =
         cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.BUCKET_ID)
       val bucketNameColumn =
@@ -395,7 +401,9 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
       selectionArgs.addAll(listOf(updatedTimeCond.toString(), updatedTimeCond.toString()))
     }
 
-    return getAssets(getCursor(MediaStore.VOLUME_EXTERNAL, selection, selectionArgs.toTypedArray()))
+    val cursor = getCursor(MediaStore.VOLUME_EXTERNAL, selection, selectionArgs.toTypedArray())
+      ?: error("MediaStore asset query failed")
+    return getAssets(cursor)
       .mapNotNull { result -> (result as? AssetResult.ValidAsset)?.asset }
       .toList()
   }

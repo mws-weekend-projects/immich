@@ -1,6 +1,4 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import type { ArgOf } from 'src/repositories/event.repository.js';
-import type { ConcurrentQueueName, JobItem } from 'src/types.js';
 import { OnEvent } from 'src/decorators.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
@@ -28,7 +26,10 @@ import {
   QueueCommand,
   QueueName,
 } from 'src/enum.js';
+import type { ArgOf } from 'src/repositories/event.repository.js';
+import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
+import type { ConcurrentQueueName, JobItem } from 'src/types.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 
 const asNightlyTasksCron = (config: SystemConfig) => {
@@ -49,16 +50,18 @@ export class QueueService extends BaseService {
     }
 
     this.nightlyJobsLock = await this.databaseRepository.tryLock(DatabaseLock.NightlyJobs);
-    if (this.nightlyJobsLock) {
-      const cronExpression = asNightlyTasksCron(config);
-      this.logger.debug(`Scheduling nightly jobs for ${cronExpression}`);
-      this.cronRepository.create({
-        name: CronJob.NightlyJobs,
-        expression: cronExpression,
-        start: true,
-        onTick: () => handlePromiseError(this.handleNightlyJobs(), this.logger),
-      });
+    if (!this.nightlyJobsLock) {
+      return;
     }
+
+    const cronExpression = asNightlyTasksCron(config);
+    this.logger.debug(`Scheduling nightly jobs for ${cronExpression}`);
+    this.cronRepository.create({
+      name: CronJob.NightlyJobs,
+      expression: cronExpression,
+      start: true,
+      onTick: () => handlePromiseError(this.handleNightlyJobs(), this.logger),
+    });
   }
 
   @OnEvent({ name: 'ConfigUpdate', server: true })
@@ -68,11 +71,13 @@ export class QueueService extends BaseService {
       return;
     }
 
-    if (this.nightlyJobsLock) {
-      const cronExpression = asNightlyTasksCron(config);
-      this.logger.debug(`Scheduling nightly jobs for ${cronExpression}`);
-      this.cronRepository.update({ name: CronJob.NightlyJobs, expression: cronExpression, start: true });
+    if (!this.nightlyJobsLock) {
+      return;
     }
+
+    const cronExpression = asNightlyTasksCron(config);
+    this.logger.debug(`Scheduling nightly jobs for ${cronExpression}`);
+    this.cronRepository.update({ name: CronJob.NightlyJobs, expression: cronExpression, start: true });
   }
 
   @OnEvent({ name: 'AppBootstrap', priority: BootstrapEventPriority.JobService })
@@ -128,10 +133,14 @@ export class QueueService extends BaseService {
       }
 
       case QueueCommand.ClearFailed: {
-        const failedJobs = await this.jobRepository.clear(name, QueueCleanType.Failed);
-        this.logger.debug(`Cleared failed jobs: ${failedJobs}`);
+        const count = await this.jobRepository.clear(name, QueueCleanType.Failed);
+        this.logger.debug(`Cleared ${count} failed jobs`);
         break;
       }
+    }
+
+    if (dto.command !== QueueCommand.Start) {
+      await this.sendQueueUpdate(name);
     }
 
     const response = await this.getByName(name);
@@ -162,6 +171,10 @@ export class QueueService extends BaseService {
       await this.jobRepository.resume(name);
     }
 
+    if (dto.isPaused !== undefined) {
+      await this.sendQueueUpdate(name);
+    }
+
     return this.getByName(name);
   }
 
@@ -174,6 +187,12 @@ export class QueueService extends BaseService {
     if (dto.failed) {
       await this.jobRepository.clear(name, QueueCleanType.Failed);
     }
+    await this.sendQueueUpdate(name);
+  }
+
+  private async sendQueueUpdate(name: QueueName) {
+    const userIds = await this.userRepository.getAdminIds();
+    this.resourceRepository.send({ userIds, changed: [Resource.queue({ name }), Resource.jobs()] });
   }
 
   private async getByName(name: QueueName): Promise<QueueResponseDto> {
@@ -181,7 +200,7 @@ export class QueueService extends BaseService {
       this.jobRepository.getJobCounts(name),
       this.jobRepository.isPaused(name),
     ]);
-    return { name, isPaused, statistics };
+    return { name, isPaused, statistics: { ...statistics, paused: 0 } };
   }
 
   private async start(name: QueueName, { force }: QueueCommandDto): Promise<void> {
@@ -271,6 +290,7 @@ export class QueueService extends BaseService {
         { name: JobName.PersonCleanup },
         { name: JobName.MemoryCleanup },
         { name: JobName.SessionCleanup },
+        { name: JobName.AuthChallengeCleanup },
         { name: JobName.HlsSessionCleanup },
         { name: JobName.AuditTableCleanup },
       );
@@ -282,6 +302,10 @@ export class QueueService extends BaseService {
 
     if (config.nightlyTasks.syncQuotaUsage) {
       jobs.push({ name: JobName.UserSyncUsage });
+    }
+
+    if (config.nightlyTasks.removeStaleUploads) {
+      jobs.push({ name: JobName.AssetUploadCleanupQueueAll });
     }
 
     if (config.nightlyTasks.missingThumbnails) {

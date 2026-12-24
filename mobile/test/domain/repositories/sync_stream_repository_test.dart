@@ -1,13 +1,17 @@
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/local/album.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/album.drift.dart';
+import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/remote/cloud_id.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.drift.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/sync_stream.repository.dart';
+import 'package:immich_mobile/utils/datetime_helpers.dart';
 import 'package:openapi/api.dart';
 
 SyncUserV1 _createUser({String id = 'user-1'}) {
@@ -30,6 +34,8 @@ SyncAssetV1 _createAsset({
   int? height,
   String? libraryId,
   bool isFavorite = false,
+  DateTime? localDateTime,
+  bool withoutDates = false,
 }) {
   return SyncAssetV1(
     id: id,
@@ -38,10 +44,10 @@ SyncAssetV1 _createAsset({
     type: AssetTypeEnum.IMAGE,
     ownerId: 'user-1',
     isFavorite: isFavorite,
-    fileCreatedAt: DateTime(2024, 1, 1),
+    fileCreatedAt: withoutDates ? null : DateTime(2024, 1, 1),
     fileModifiedAt: DateTime(2024, 1, 1),
     createdAt: DateTime(2024, 1, 1),
-    localDateTime: DateTime(2024, 1, 1),
+    localDateTime: withoutDates ? null : localDateTime ?? DateTime(2024, 1, 1),
     visibility: AssetVisibility.timeline,
     width: width,
     height: height,
@@ -55,7 +61,13 @@ SyncAssetV1 _createAsset({
   );
 }
 
-SyncAssetV2 _createAssetV2({required String id, required String checksum, required String fileName}) {
+SyncAssetV2 _createAssetV2({
+  required String id,
+  required String checksum,
+  required String fileName,
+  DateTime? localDateTime,
+  bool withoutDates = false,
+}) {
   return SyncAssetV2(
     id: id,
     checksum: checksum,
@@ -63,10 +75,10 @@ SyncAssetV2 _createAssetV2({required String id, required String checksum, requir
     type: AssetTypeEnum.IMAGE,
     ownerId: 'user-1',
     isFavorite: false,
-    fileCreatedAt: DateTime(2024, 1, 1),
+    fileCreatedAt: withoutDates ? null : DateTime(2024, 1, 1),
     fileModifiedAt: DateTime(2024, 1, 1),
     createdAt: DateTime(2024, 1, 1),
-    localDateTime: DateTime(2024, 1, 1),
+    localDateTime: withoutDates ? null : localDateTime ?? DateTime(2024, 1, 1),
     visibility: AssetVisibility.timeline,
     width: null,
     height: null,
@@ -361,6 +373,220 @@ void main() {
       final rows = await db.remoteAssetEntity.select().get();
       expect(rows, hasLength(2), reason: 'REPLACE makes batch-internal duplicates last-wins, no crash');
       expect(rows.map((r) => r.id).toSet(), {last.id, lastLib.id});
+    });
+  });
+
+  group('SyncStreamRepository - group_date without server dates', () {
+    Future<RemoteAssetEntityData> row(String id) =>
+        (db.remoteAssetEntity.select()..where((t) => t.id.equals(id))).getSingle();
+
+    test('assets without dates group on the stored created_at', () async {
+      await sut.updateUsersV1([_createUser()]);
+      final known = _createAsset(id: 'known', checksum: 'AAA', fileName: 'a.jpg', localDateTime: DateTime(2024, 1, 5));
+      await sut.updateAssetsV1([known]);
+
+      await sut.updateAssetsV1([
+        _createAsset(id: 'known', checksum: 'AAA', fileName: 'a.jpg', withoutDates: true),
+        _createAsset(id: 'fresh', checksum: 'BBB', fileName: 'b.jpg', withoutDates: true),
+      ]);
+
+      final kept = await row('known');
+      expect(kept.createdAt, known.fileCreatedAt);
+      expect(kept.localDateTime, isNull);
+      expect(kept.groupDate, '2024-01-01', reason: 'the local day is gone, created_at stays');
+      final fresh = await row('fresh');
+      expect(fresh.groupDate, timelineGroupDate(fresh.createdAt.toLocal()));
+
+      // same scenario through V2
+      await sut.updateAssetsV2([
+        _createAssetV2(id: 'known2', checksum: 'CCC', fileName: 'c.jpg', localDateTime: DateTime(2024, 1, 5)),
+      ]);
+      await sut.updateAssetsV2([
+        _createAssetV2(id: 'known2', checksum: 'CCC', fileName: 'c.jpg', withoutDates: true),
+        _createAssetV2(id: 'fresh2', checksum: 'DDD', fileName: 'd.jpg', withoutDates: true),
+      ]);
+
+      expect((await row('known2')).groupDate, '2024-01-01');
+      final freshV2 = await row('fresh2');
+      expect(freshV2.groupDate, timelineGroupDate(freshV2.createdAt.toLocal()));
+    });
+  });
+
+  group('SyncStreamRepository - deleteAssetOcrV1 (#32337)', () {
+    test('removes OCR rows for deleted assets', () async {
+      await sut.updateUsersV1([_createUser()]);
+      final known1 = _createAsset(
+        id: 'known1',
+        checksum: 'AAA',
+        fileName: 'a.jpg',
+        localDateTime: DateTime(2024, 1, 5),
+      );
+      final known2 = _createAsset(
+        id: 'known2',
+        checksum: 'BBB',
+        fileName: 'b.jpg',
+        localDateTime: DateTime(2024, 1, 6),
+      );
+      await sut.updateAssetsV1([known1, known2]);
+
+      await sut.updateAssetOcrV1([
+        SyncAssetOcrV1(
+          assetId: known1.id,
+          boxScore: 0.9,
+          id: 'ocr-1',
+          isVisible: true,
+          text: 'this text',
+          textScore: 0.9,
+          x1: 1,
+          x2: 2,
+          x3: 3,
+          x4: 4,
+          y1: 1,
+          y2: 2,
+          y3: 3,
+          y4: 4,
+        ),
+        SyncAssetOcrV1(
+          assetId: known2.id,
+          boxScore: 0.8,
+          id: 'ocr-2',
+          isVisible: false,
+          text: 'this text again',
+          textScore: 0.8,
+          x1: 1,
+          x2: 2,
+          x3: 3,
+          x4: 4,
+          y1: 1,
+          y2: 2,
+          y3: 3,
+          y4: 4,
+        ),
+      ]);
+
+      await sut.deleteAssetOcrV1([
+        SyncAssetOcrDeleteV1(id: 'log-id', assetId: known1.id, deletedAt: DateTime(2024, 1, 5)),
+      ]);
+
+      final removedRows = await (db.assetOcrEntity.select()..where((t) => t.assetId.equals(known1.id))).get();
+      expect(removedRows, isEmpty);
+      final keepRows = await (db.assetOcrEntity.select()..where((t) => t.assetId.equals(known2.id))).get();
+      expect(keepRows, hasLength(1));
+    });
+  });
+
+  group('SyncStreamRepository - resetAssetOcrV1()', () {
+    test('removes all OCR rows and leaves remote assets', () async {
+      await sut.updateUsersV1([_createUser()]);
+      final known1 = _createAsset(
+        id: 'known1',
+        checksum: 'AAA',
+        fileName: 'a.jpg',
+        localDateTime: DateTime(2024, 1, 5),
+      );
+      final known2 = _createAsset(
+        id: 'known2',
+        checksum: 'BBB',
+        fileName: 'b.jpg',
+        localDateTime: DateTime(2024, 1, 6),
+      );
+      await sut.updateAssetsV1([known1, known2]);
+
+      await sut.updateAssetOcrV1([
+        SyncAssetOcrV1(
+          assetId: known1.id,
+          boxScore: 0.9,
+          id: 'ocr-1',
+          isVisible: true,
+          text: 'this text',
+          textScore: 0.9,
+          x1: 1,
+          x2: 2,
+          x3: 3,
+          x4: 4,
+          y1: 1,
+          y2: 2,
+          y3: 3,
+          y4: 4,
+        ),
+        SyncAssetOcrV1(
+          assetId: known2.id,
+          boxScore: 0.8,
+          id: 'ocr-2',
+          isVisible: false,
+          text: 'this text again',
+          textScore: 0.8,
+          x1: 1,
+          x2: 2,
+          x3: 3,
+          x4: 4,
+          y1: 1,
+          y2: 2,
+          y3: 3,
+          y4: 4,
+        ),
+      ]);
+      final filledTable = await db.assetOcrEntity.select().get();
+      expect(filledTable, hasLength(2));
+
+      await sut.resetAssetOcrV1();
+      final emptyTable = await db.assetOcrEntity.select().get();
+      expect(emptyTable, isEmpty);
+      final remoteAssetRows = await db.remoteAssetEntity.select().get();
+      expect(remoteAssetRows, hasLength(2));
+    });
+  });
+
+  group('SyncStreamRepository - updateAssetsMetadataV1()', () {
+    setUp(() async {
+      await sut.updateUsersV1([_createUser()]);
+      await sut.updateAssetsV1([_createAsset(id: 'asset-1', checksum: 'checksum-1', fileName: 'photo.jpg')]);
+    });
+
+    Future<RemoteAssetCloudIdEntityData> update(Map<String, Object?> value) async {
+      await sut.updateAssetsMetadataV1([
+        SyncAssetMetadataV1(assetId: 'asset-1', key: kMobileMetadataKey, value: value),
+      ]);
+      return db.remoteAssetCloudIdEntity.select().getSingle();
+    }
+
+    test('stores the values the app writes', () async {
+      final row = await update({
+        'iCloudId': 'cloud-1',
+        'createdAt': '2024-01-02T03:04:05.000Z',
+        'adjustmentTime': '2024-02-03T04:05:06.000Z',
+        'latitude': '40.7128',
+        'longitude': '-74.006',
+      });
+
+      expect(row.cloudId, 'cloud-1');
+      expect(row.createdAt?.toUtc(), DateTime.utc(2024, 1, 2, 3, 4, 5));
+      expect(row.adjustmentTime?.toUtc(), DateTime.utc(2024, 2, 3, 4, 5, 6));
+      expect(row.latitude, 40.7128);
+      expect(row.longitude, -74.006);
+    });
+
+    test('accepts coordinates sent as numbers', () async {
+      final row = await update({'iCloudId': 'cloud-1', 'latitude': 40.7128, 'longitude': -74});
+
+      expect(row.latitude, 40.7128);
+      expect(row.longitude, -74);
+    });
+
+    test('ignores values that cannot be parsed', () async {
+      final row = await update({
+        'iCloudId': 'cloud-1',
+        'createdAt': 'yesterday',
+        'adjustmentTime': true,
+        'latitude': 'north',
+        'longitude': <String>[],
+      });
+
+      expect(row.cloudId, 'cloud-1');
+      expect(row.createdAt, isNull);
+      expect(row.adjustmentTime, isNull);
+      expect(row.latitude, isNull);
+      expect(row.longitude, isNull);
     });
   });
 }

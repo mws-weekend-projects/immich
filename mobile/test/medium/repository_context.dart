@@ -15,6 +15,7 @@ import 'package:immich_mobile/data/db/main/table/remote/album_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/album_user.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/cloud_id.drift.dart';
+import 'package:immich_mobile/data/db/main/table/remote/exif.drift.dart';
 import 'package:immich_mobile/data/db/main/table/user/auth_user.drift.dart';
 import 'package:immich_mobile/data/db/main/table/user/partner.drift.dart';
 import 'package:immich_mobile/data/db/main/table/user/user.drift.dart';
@@ -23,6 +24,7 @@ import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/memory.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
+import 'package:immich_mobile/utils/datetime_helpers.dart';
 import 'package:immich_mobile/utils/option.dart';
 import 'package:uuid/uuid.dart';
 
@@ -125,6 +127,7 @@ class MediumRepositoryContext {
   }) async {
     id ??= TestUtils.uuid();
     createdAt ??= TestUtils.date();
+    final date = localDateTime ?? createdAt.toLocal();
     return db
         .into(db.remoteAssetEntity)
         .insertReturning(
@@ -145,11 +148,16 @@ class MediumRepositoryContext {
             isEdited: .new(isEdited ?? false),
             livePhotoVideoId: .new(livePhotoVideoId),
             stackId: .new(stackId),
-            localDateTime: .new(localDateTime ?? createdAt.toLocal()),
+            localDateTime: .new(date),
+            groupDate: .new(timelineGroupDate(date)),
             thumbHash: .new(TestUtils.uuid(thumbHash)),
             libraryId: .new(TestUtils.uuid(libraryId)),
           ),
         );
+  }
+
+  Future<void> newRemoteExif({required String assetId, String? city}) {
+    return db.into(db.remoteExifEntity).insert(RemoteExifEntityCompanion(assetId: .new(assetId), city: .new(city)));
   }
 
   Future<RemoteAssetCloudIdEntityData> newRemoteAssetCloudId({
@@ -183,6 +191,7 @@ class MediumRepositoryContext {
     DateTime? updatedAt,
     String? description,
     bool? isActivityEnabled,
+    bool? isPinned,
     AlbumAssetOrder? order,
     String? thumbnailAssetId,
   }) async {
@@ -197,6 +206,7 @@ class MediumRepositoryContext {
             updatedAt: .new(TestUtils.date(updatedAt)),
             description: .new(description ?? 'Description for album $id'),
             isActivityEnabled: .new(isActivityEnabled ?? false),
+            isPinned: .new(isPinned ?? false),
             order: .new(order ?? .asc),
             thumbnailAssetId: .new(thumbnailAssetId),
           ),
@@ -268,6 +278,7 @@ class MediumRepositoryContext {
     String? name,
     String? checksum,
     Option<String>? checksumOption,
+    String? previousChecksum,
     DateTime? createdAt,
     AssetType? type,
     bool? isFavorite,
@@ -281,9 +292,12 @@ class MediumRepositoryContext {
     int? height,
     int? durationMs,
     int? orientation,
+    int? size,
     DateTime? updatedAt,
+    bool? unsupported,
   }) async {
     id ??= TestUtils.uuid();
+    createdAt ??= TestUtils.date();
     return db
         .into(db.localAssetEntity)
         .insertReturning(
@@ -294,15 +308,19 @@ class MediumRepositoryContext {
             width: .new(width ?? TestUtils.randInt(1000)),
             durationMs: .new(durationMs ?? 0),
             orientation: .new(orientation ?? 0),
+            size: .new(size),
             updatedAt: .new(TestUtils.date(updatedAt)),
             checksum: _resolveUndefined(checksum, checksumOption, const Uuid().v4()),
-            createdAt: .new(TestUtils.date(createdAt)),
+            previousChecksum: .new(previousChecksum),
+            createdAt: .new(createdAt),
+            groupDate: .new(timelineGroupDate(createdAt.toLocal())),
             type: .new(type ?? .image),
             isFavorite: .new(isFavorite ?? false),
             iCloudId: _resolveUndefined(iCloudId, iCloudIdOption, TestUtils.uuid()),
             adjustmentTime: _resolveUndefined(adjustmentTime, adjustmentTimeOption, DateTime.now()),
             latitude: .new(latitude ?? TestUtils.randDouble(-90, 90)),
             longitude: .new(longitude ?? TestUtils.randDouble(-180, 180)),
+            unsupported: .new(unsupported ?? false),
           ),
         );
   }
@@ -315,6 +333,7 @@ class MediumRepositoryContext {
     TrashOrigin? source,
     AssetType? type,
     DateTime? createdAt,
+    DateTime? updatedAt,
     bool? isFavorite,
   }) async {
     id ??= TestUtils.uuid();
@@ -330,6 +349,7 @@ class MediumRepositoryContext {
             source: .new(source ?? TrashOrigin.remoteSync),
             isFavorite: .new(isFavorite ?? false),
             createdAt: .new(TestUtils.date(createdAt)),
+            updatedAt: .new(TestUtils.date(updatedAt)),
           ),
         );
   }
@@ -366,6 +386,7 @@ class MediumRepositoryContext {
     String? ownerId,
     MemoryTypeEnum? type,
     int? year,
+    String? personName,
     DateTime? memoryAt,
     DateTime? showAt,
     DateTime? hideAt,
@@ -380,7 +401,7 @@ class MediumRepositoryContext {
             id: .new(id),
             ownerId: .new(TestUtils.uuid(ownerId)),
             type: .new(type ?? MemoryTypeEnum.onThisDay),
-            data: .new(MemoryData(year: year ?? 2020).toJson()),
+            data: .new(MemoryData(year: year ?? 2020, personName: personName).toJson()),
             isSaved: .new(isSaved ?? false),
             memoryAt: .new(TestUtils.date(memoryAt)),
             showAt: .new(showAt),
