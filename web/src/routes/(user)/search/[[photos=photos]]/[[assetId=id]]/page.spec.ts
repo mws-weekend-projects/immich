@@ -9,7 +9,7 @@ import type { MockRouter } from '#test/unit/mocks/router.ts';
 import { AssetVisibility, type AssetResponseDto } from '@immich/sdk';
 import { Settings } from 'luxon';
 import { afterEach, beforeEach, describe, expect } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import Page from './+page.svelte';
 import { load } from './+page.ts';
 
@@ -77,6 +77,82 @@ test.for([
   await settle();
 
   expect(api[operation]).toHaveBeenCalledWith({ body: expect.objectContaining({ ...terms, visibility: 'timeline' }) });
+});
+
+test.for(['asc', 'desc'] as const)(
+  'legacy context $0 order is omitted and sorting controls are disabled',
+  async (order, { data, router, render, settle, api, app }) => {
+    data.userConfig.machineLearning.enabled = true;
+    data.userConfig.machineLearning.clip.enabled = true;
+    await router.goto(Route.search({ query: 'beach', order }));
+    await render(Page, load);
+    await settle();
+    expect(api.searchSmart).toHaveBeenCalledWith({ body: expect.not.objectContaining({ order }) });
+    expect(searchManager.filter.order).toBeUndefined();
+    await app.search.open();
+    await expect.element(page.getByRole('button', { name: 'sort_recent', exact: true })).toBeDisabled();
+    await expect.element(page.getByRole('button', { name: 'sort_oldest', exact: true })).toBeDisabled();
+    await expect.element(page.getByText('context_search_sorted_by_relevance')).toBeVisible();
+  },
+);
+
+test('image-based context search also ignores an old order parameter', async ({
+  data,
+  router,
+  render,
+  settle,
+  api,
+}) => {
+  data.userConfig.machineLearning.enabled = true;
+  data.userConfig.machineLearning.clip.enabled = true;
+  const asset = factory.asset();
+  data.addAssets([asset]);
+  await router.goto(Route.search({ queryAssetId: asset.id, order: 'desc' }));
+  await render(Page, load);
+  await settle();
+  expect(api.searchSmart).toHaveBeenCalledWith({ body: expect.not.objectContaining({ order: 'desc' }) });
+  expect(searchManager.filter.order).toBeUndefined();
+  expect(searchManager.filter.queryType).toBe('smart');
+});
+
+test('an old context order is not applied when smart search is disabled', async ({ router, render, settle, api }) => {
+  await router.goto(Route.search({ query: 'beach', order: 'asc' }));
+  await render(Page, load);
+  await settle();
+  expect(api.searchAssets).toHaveBeenCalledWith({ body: expect.not.objectContaining({ order: 'asc' }) });
+});
+
+test('switching to context clears sorting and switching back enables it', async ({
+  data,
+  router,
+  render,
+  settle,
+  app,
+}) => {
+  data.userConfig.machineLearning.enabled = true;
+  data.userConfig.machineLearning.clip.enabled = true;
+  await router.goto(Route.search({ originalPath: '2025122', order: 'asc' }));
+  await render(Page, load);
+  await settle();
+  expect(searchManager.filter.order).toBe('asc');
+  await app.search.open();
+  const oldest = page.getByRole('button', { name: 'sort_oldest', exact: true });
+  await expect.element(oldest).toBeEnabled();
+  await page.getByRole('button', { name: 'context', exact: true }).click();
+  expect(searchManager.filter.order).toBeUndefined();
+  await expect.element(oldest).toBeDisabled();
+  await page.getByRole('button', { name: 'full_path_or_folder', exact: true }).click();
+  await expect.element(oldest).toBeEnabled();
+  expect(searchManager.filter.order).toBeUndefined();
+});
+
+test('metadata search still sends the selected date order', async ({ router, render, settle, api }) => {
+  await router.goto(Route.search({ originalPath: '2025122', order: 'desc' }));
+  await render(Page, load);
+  await settle();
+  expect(api.searchAssets).toHaveBeenCalledWith({
+    body: expect.objectContaining({ originalPath: '2025122', order: 'desc' }),
+  });
 });
 
 const favorites = (count: number) => Array.from({ length: count }, () => factory.asset({ isFavorite: true }));
