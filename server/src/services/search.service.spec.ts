@@ -1,7 +1,7 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, vitest } from 'vitest';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
-import { SearchSuggestionType } from 'src/dtos/search.dto.js';
+import { SearchSuggestionType, SmartSearchDto } from 'src/dtos/search.dto.js';
 import { AssetOrder, AssetVisibility, SearchOrderField } from 'src/enum.js';
 import { SearchService } from 'src/services/search.service.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
@@ -421,6 +421,14 @@ describe(SearchService.name, () => {
         },
       );
     });
+
+    it.each([AssetOrder.Asc, AssetOrder.Desc])(
+      'accepts legacy %s without exposing an order for smart search',
+      (order) => {
+        const parsed = SmartSearchDto.schema.parse({ query: 'test', order });
+        expect(parsed).not.toHaveProperty('order');
+      },
+    );
 
     it.each([AssetOrder.Asc, AssetOrder.Desc])('ignores legacy %s order for smart search', async (order) => {
       const legacyRequest = { size: 100, query: 'test', order };
