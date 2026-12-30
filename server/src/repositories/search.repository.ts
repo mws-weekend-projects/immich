@@ -120,6 +120,8 @@ export interface SearchAlbumOptions {
 
 export interface SearchOrderOptions {
   orderDirection?: 'asc' | 'desc';
+  // Use localDateTime to match the timeline.
+  orderField?: 'fileCreatedAt' | 'localDateTime';
 }
 
 export interface SearchPaginationOptions {
@@ -241,9 +243,10 @@ export class SearchRepository {
   })
   async searchMetadata(pagination: SearchPaginationOptions, options: AssetSearchOptions) {
     const orderDirection = (options.orderDirection?.toLowerCase() || 'desc') as OrderByDirection;
+    const orderField = options.orderField === 'localDateTime' ? 'asset.localDateTime' : 'asset.fileCreatedAt';
     const items = await searchAssetBuilderLegacy(this.db, options)
       .select(columns.searchAsset)
-      .orderBy('asset.fileCreatedAt', orderDirection)
+      .orderBy(orderField, orderDirection)
       .orderBy('asset.id', orderDirection)
       .limit(pagination.size + 1)
       .offset((pagination.page - 1) * pagination.size)
@@ -334,10 +337,12 @@ export class SearchRepository {
   searchSmart(pagination: SearchPaginationOptions, options: SmartSearchOptions) {
     return this.db.transaction().execute(async (trx) => {
       await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Clip])}`.execute(trx);
-      const items = await searchAssetBuilderLegacy(trx, options)
+      const query = searchAssetBuilderLegacy(trx, options)
         .select(columns.searchAsset)
-        .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
+        .innerJoin('smart_search', 'asset.id', 'smart_search.assetId');
+      const items = await query
         .orderBy(sql`smart_search.embedding <=> ${options.embedding}`)
+        .orderBy('asset.id', 'asc')
         .limit(pagination.size + 1)
         .offset((pagination.page - 1) * pagination.size)
         .execute();

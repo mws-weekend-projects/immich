@@ -30,6 +30,7 @@
   import SearchRatingsSection from './SearchRatingsSection.svelte';
   import SearchTagsSection from './SearchTagsSection.svelte';
   import SearchTextSection from './SearchTextSection.svelte';
+  import SearchSortSection from './SearchSortSection.svelte';
   import {
     getPeople,
     getSearchDatePreset,
@@ -139,7 +140,8 @@
       searchManager.filter.camera.make !== undefined ||
       searchManager.filter.camera.model !== undefined ||
       searchManager.filter.camera.lensModel !== undefined ||
-      searchManager.filter.rating !== undefined,
+      searchManager.filter.rating !== undefined ||
+      searchManager.filter.order !== undefined,
   );
 
   const clear = () => {
@@ -214,6 +216,9 @@
             </SearchButton>
           {/each}
         </div>
+      </div>
+      <div class="px-5 pt-5">
+        <SearchSortSection />
       </div>
       {#if activeFilter}
         <div class="px-5 pt-5">

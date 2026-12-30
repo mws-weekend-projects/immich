@@ -1,7 +1,7 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, vitest } from 'vitest';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
-import { SearchSuggestionType } from 'src/dtos/search.dto.js';
+import { SearchSuggestionType, SmartSearchDto } from 'src/dtos/search.dto.js';
 import { AssetOrder, AssetVisibility, SearchOrderField } from 'src/enum.js';
 import { SearchService } from 'src/services/search.service.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
@@ -231,6 +231,18 @@ describe(SearchService.name, () => {
       expect(mocks.search.searchMetadata).toHaveBeenCalled();
     });
 
+    it('uses the timeline date when an explicit metadata sort is requested', async () => {
+      const auth = AuthFactory.create();
+      mocks.search.searchMetadata.mockResolvedValue({ hasNextPage: false, items: [] });
+
+      await sut.searchMetadata(auth, { size: 250, city: 'Oslo', order: AssetOrder.Asc });
+
+      expect(mocks.search.searchMetadata).toHaveBeenCalledWith(
+        { page: 1, size: 250 },
+        expect.objectContaining({ orderDirection: AssetOrder.Asc, orderField: 'localDateTime' }),
+      );
+    });
+
     it('should route statistics, random, and smart filter requests to their V3 search', async () => {
       const auth = AuthFactory.create();
 
@@ -407,6 +419,24 @@ describe(SearchService.name, () => {
           viewingUserId: authStub.user1.user.id,
           visibility: 'not-locked',
         },
+      );
+    });
+
+    it.each([AssetOrder.Asc, AssetOrder.Desc])(
+      'accepts legacy %s without exposing an order for smart search',
+      (order) => {
+        const parsed = SmartSearchDto.schema.parse({ query: 'test', order });
+        expect(parsed).not.toHaveProperty('order');
+      },
+    );
+
+    it.each([AssetOrder.Asc, AssetOrder.Desc])('ignores legacy %s order for smart search', async (order) => {
+      const legacyRequest = { size: 100, query: 'test', order };
+      await sut.searchSmart(authStub.user1, legacyRequest);
+
+      expect(mocks.search.searchSmart).toHaveBeenCalledWith(
+        { page: 1, size: 100 },
+        expect.not.objectContaining({ orderDirection: expect.anything() }),
       );
     });
 
