@@ -31,6 +31,12 @@ You can search the following types of content:
 
 <img src={require('./img/advanced-search-filters.webp').default} width="70%" title='Advanced search filters' />
 
+### Sort search results by date
+
+In the web search filters, select **Most recent photo** or **Oldest photo** to sort metadata results by the date shown on the timeline. This works for file name, full path, description, and OCR searches.
+
+Contextual search ranks matches by relevance, so its date sort options are disabled.
+
 ### Full path or folder
 
 Use this mode when you know a folder name or part of the original asset path.

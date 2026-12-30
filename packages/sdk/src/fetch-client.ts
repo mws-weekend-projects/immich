@@ -2668,6 +2668,8 @@ export type MetadataSearchDto = {
     /** Sort order */
     order?: AssetOrder;
     orderBy?: SearchOrder;
+    /** Use the timeline date with an explicit sort order */
+    orderByTimelineDate?: boolean;
     /** Filter by original file name */
     originalFileName?: string;
     /** Filter by original file path */

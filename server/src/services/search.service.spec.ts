@@ -231,7 +231,19 @@ describe(SearchService.name, () => {
       expect(mocks.search.searchMetadata).toHaveBeenCalled();
     });
 
-    it('uses the timeline date when an explicit metadata sort is requested', async () => {
+    it('uses the timeline date when requested with a sort order', async () => {
+      const auth = AuthFactory.create();
+      mocks.search.searchMetadata.mockResolvedValue({ hasNextPage: false, items: [] });
+
+      await sut.searchMetadata(auth, { size: 250, city: 'Oslo', order: AssetOrder.Asc, orderByTimelineDate: true });
+
+      expect(mocks.search.searchMetadata).toHaveBeenCalledWith(
+        { page: 1, size: 250 },
+        expect.objectContaining({ orderDirection: AssetOrder.Asc, orderField: 'localDateTime' }),
+      );
+    });
+
+    it('keeps the legacy date field when only a sort direction is specified', async () => {
       const auth = AuthFactory.create();
       mocks.search.searchMetadata.mockResolvedValue({ hasNextPage: false, items: [] });
 
@@ -239,8 +251,9 @@ describe(SearchService.name, () => {
 
       expect(mocks.search.searchMetadata).toHaveBeenCalledWith(
         { page: 1, size: 250 },
-        expect.objectContaining({ orderDirection: AssetOrder.Asc, orderField: 'localDateTime' }),
+        expect.objectContaining({ orderDirection: AssetOrder.Asc }),
       );
+      expect(mocks.search.searchMetadata.mock.calls[0][1]).not.toHaveProperty('orderField');
     });
 
     it('should route statistics, random, and smart filter requests to their V3 search', async () => {
