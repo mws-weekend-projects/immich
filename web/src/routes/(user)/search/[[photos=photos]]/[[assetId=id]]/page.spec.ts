@@ -146,14 +146,24 @@ test('switching to context clears sorting and switching back enables it', async 
   expect(searchManager.filter.order).toBeUndefined();
 });
 
-test('metadata search still sends the selected date order', async ({ router, render, settle, api }) => {
-  await router.goto(Route.search({ originalPath: '2025122', order: 'desc' }));
-  await render(Page, load);
-  await settle();
-  expect(api.searchAssets).toHaveBeenCalledWith({
-    body: expect.objectContaining({ originalPath: '2025122', order: 'desc' }),
-  });
-});
+test.for([
+  { label: 'sort_recent', order: 'desc' },
+  { label: 'sort_oldest', order: 'asc' },
+])(
+  'metadata search sends timeline sorting for $order',
+  async ({ label, order }, { router, render, settle, api, app }) => {
+    await router.goto(Route.search({ originalPath: '2025122' }));
+    await render(Page, load);
+    await settle();
+    await app.search.open();
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await app.search.submit();
+    await settle();
+    expect(api.searchAssets).toHaveBeenCalledWith({
+      body: expect.objectContaining({ originalPath: '2025122', order, orderByTimelineDate: true }),
+    });
+  },
+);
 
 const favorites = (count: number) => Array.from({ length: count }, () => factory.asset({ isFavorite: true }));
 

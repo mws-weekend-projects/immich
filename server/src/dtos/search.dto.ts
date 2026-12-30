@@ -335,6 +335,7 @@ const MetadataSearchSchema = withShapeExclusivity(
     thumbnailPath: z.string().optional().describe('Filter by thumbnail file path').meta(DEPRECATED_FLAT_FIELD),
     encodedVideoPath: z.string().optional().describe('Filter by encoded video file path').meta(DEPRECATED_FLAT_FIELD),
     order: AssetOrderSchema.optional().describe('Sort order').meta(DEPRECATED_FLAT_FIELD),
+    orderByTimelineDate: z.boolean().optional().describe('Use the timeline date with an explicit sort order'),
     page: z.int().min(1).optional().describe('Page number').meta(DEPRECATED_FLAT_FIELD),
     orderBy: SearchOrderSchema.optional().meta(ADDED_V3_2),
     cursor: cursorField.meta(ADDED_V3_2),

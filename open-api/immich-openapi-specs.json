@@ -26280,6 +26280,10 @@
               }
             ]
           },
+          "orderByTimelineDate": {
+            "description": "Use the timeline date with an explicit sort order",
+            "type": "boolean"
+          },
           "originalFileName": {
             "deprecated": true,
             "description": "Filter by original file name",

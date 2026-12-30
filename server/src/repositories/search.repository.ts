@@ -337,12 +337,10 @@ export class SearchRepository {
   searchSmart(pagination: SearchPaginationOptions, options: SmartSearchOptions) {
     return this.db.transaction().execute(async (trx) => {
       await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Clip])}`.execute(trx);
-      const query = searchAssetBuilderLegacy(trx, options)
+      const items = await searchAssetBuilderLegacy(trx, options)
         .select(columns.searchAsset)
-        .innerJoin('smart_search', 'asset.id', 'smart_search.assetId');
-      const items = await query
+        .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
         .orderBy(sql`smart_search.embedding <=> ${options.embedding}`)
-        .orderBy('asset.id', 'asc')
         .limit(pagination.size + 1)
         .offset((pagination.page - 1) * pagination.size)
         .execute();

@@ -52,7 +52,7 @@
   let scrollY = $state(0);
   let scrollYHistory = 0;
 
-  type SearchTerms = MetadataSearchDto & Pick<SmartSearchDto, 'query' | 'queryAssetId'>;
+  type SearchTerms = Omit<MetadataSearchDto, 'orderByTimelineDate'> & Pick<SmartSearchDto, 'query' | 'queryAssetId'>;
   let searchQuery = $derived(page.url.searchParams.get(QueryParameter.QUERY));
   let terms = $derived<SearchTerms>(searchQuery ? JSON.parse(searchQuery) : {});
   const hasContextQuery = $derived(!!terms.query || !!terms.queryAssetId);
@@ -63,7 +63,12 @@
       const { order: _, ...smartTerms } = terms;
       return { withExif: true, visibility: AssetVisibility.Timeline, ...smartTerms };
     }
-    return { withExif: true, visibility: AssetVisibility.Timeline, ...terms };
+    return {
+      withExif: true,
+      visibility: AssetVisibility.Timeline,
+      ...terms,
+      ...(terms.order && { orderByTimelineDate: true }),
+    };
   });
   const searchOptions = $derived(
     isSmartSearch ? searchSmartQuery({ ...searchDto, language: $lang }) : searchAssetsQuery(searchDto),
