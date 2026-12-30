@@ -120,7 +120,7 @@ export interface SearchAlbumOptions {
 
 export interface SearchOrderOptions {
   orderDirection?: 'asc' | 'desc';
-  /** Internal override used when an explicit search sort should match the timeline date. */
+  // Use localDateTime to match the timeline.
   orderField?: 'fileCreatedAt' | 'localDateTime';
 }
 
@@ -166,7 +166,6 @@ export type SmartSearchOptions = SearchDateOptions &
   SearchEmbeddingOptions &
   SearchExifOptions &
   SearchOneToOneRelationOptions &
-  SearchOrderOptions &
   Omit<SearchStatusOptions, 'visibility'> &
   SearchUserIdOptions &
   SearchPeopleOptions &
